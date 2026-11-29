@@ -364,7 +364,7 @@ body.viewing #stage{cursor:default}
       <button class="btn primary" id="mExport" type="button">書き出し</button>
       <button class="btn" id="mClose" type="button">閉じる</button>
     </div>
-    <p style="margin:0;font-size:12px">バージョン 2026-11-29b（太筆）</p>
+    <p style="margin:0;font-size:12px">バージョン 2026-11-29c（太筆は線の下に）</p>
   </div>
 </div>
 
@@ -656,7 +656,8 @@ body.viewing #stage{cursor:default}
   function styleStroke(c,it){
     c.lineCap='round';c.lineJoin='round';
     if(it.e){c.globalCompositeOperation='destination-out';c.strokeStyle='#000';c.fillStyle='#000';}
-    else{c.globalCompositeOperation='source-over';c.strokeStyle=it.c;c.fillStyle=it.c;}
+    // 太筆は「乗算」で重ねる。下の線は黒いまま透けて見え、色の上では影のように暗くなる
+    else{c.globalCompositeOperation=it.br?'multiply':'source-over';c.strokeStyle=it.c;c.fillStyle=it.c;}
   }
   function drawStroke(c,it){
     c.save();styleStroke(c,it);
@@ -1783,6 +1784,7 @@ body.viewing #stage{cursor:default}
     activeDraw={id:e.pointerId};setDrawing(true);
   });
 
+  var brRaf=0;
   function addPoint(ev){
     var p=pt(ev), isE=live.e, size0=isE?prefs.esize:(live.br?prefs.bsize:prefs.size), w;
     var dt=Math.max(1,ev.timeStamp-live.ts), dist=Math.hypot(ev.clientX-live.cx,ev.clientY-live.cy);
@@ -1795,6 +1797,13 @@ body.viewing #stage{cursor:default}
     var q=live.p, last=q[q.length-1], np=[r1(p.x),r1(p.y),r1(w)];
     if(Math.abs(last[0]-np[0])<0.5&&Math.abs(last[1]-np[1])<0.5) return;
     q.push(np);
+    if(live.br&&!isE){
+      if(!brRaf) brRaf=requestAnimationFrame(function(){
+        brRaf=0;if(!live) return;
+        var it=live;drawBaseThen(function(c){drawStroke(c,{c:it.c,br:1,p:it.p});});ctx.setTransform(1,0,0,1,0,0);
+      });
+      return;
+    }
     ctx.save();ctx.setTransform(K,0,0,K,0,0);styleStroke(ctx,live);
     segment(ctx,q,q.length-2);ctx.restore();
   }
@@ -1874,6 +1883,8 @@ body.viewing #stage{cursor:default}
       var it=live;live=null;
       if(cancel){fullRender();return;}
       var done={t:'s',c:it.c,e:it.e,p:simplify(it.p,0.35)};
+      if(it.br&&!it.e) done.br=1;
+      if(brRaf){cancelAnimationFrame(brRaf);brRaf=0;}
       drawBaseThen(function(c){drawStroke(c,done);});ctx.setTransform(1,0,0,1,0,0);
       commit(page().items.concat(done));
     }
