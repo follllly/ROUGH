@@ -364,7 +364,7 @@ body.viewing #stage{cursor:default}
       <button class="btn primary" id="mExport" type="button">書き出し</button>
       <button class="btn" id="mClose" type="button">閉じる</button>
     </div>
-    <p style="margin:0;font-size:12px">バージョン 2026-11-29c（太筆は線の下に）</p>
+    <p style="margin:0;font-size:12px">バージョン 2026-12-01a（太筆は重ねても濃くならない）</p>
   </div>
 </div>
 
@@ -713,15 +713,33 @@ body.viewing #stage{cursor:default}
     }
     c.putImageData(img,0,0);
   }
+  // 太筆は別の層にまとめて普通に重ね（太筆どうしは重ねても濃くならない）、
+  // その層をまるごと乗算で紙に重ねる（下の線は黒いまま見える）
+  function isBrush(it){return it.t==='s'&&it.br&&!it.e;}
+  function brushLayer(items,w,h,scale,exclude){
+    var L=document.createElement('canvas');L.width=w;L.height=h;
+    var x=L.getContext('2d');x.setTransform(scale,0,0,scale,0,0);
+    items.forEach(function(it){
+      if(it===exclude||it.t!=='s') return;
+      if(isBrush(it)) drawStroke(x,{c:it.c,p:it.p});
+      else if(it.e) drawStroke(x,it); // 消しゴムは太筆の層も消す
+    });
+    return L;
+  }
+  function overlayBrush(c,L){
+    c.save();c.setTransform(1,0,0,1,0,0);c.globalCompositeOperation='multiply';c.drawImage(L,0,0);c.restore();
+  }
   function renderItems(c,items,mode,scale,exclude){
     c.setTransform(scale,0,0,scale,0,0);
+    var hasB=items.some(function(it){return it!==exclude&&isBrush(it);});
     items.forEach(function(it){
-      if(it===exclude) return;
+      if(it===exclude||isBrush(it)) return;
       if(it.t==='rects') drawRects(c,it,FMT[mode].lw);
       else if(it.t==='text') drawText(c,it);
       else if(it.t==='fill') floodFill(c,it.x*scale,it.y*scale,it.c);
       else drawStroke(c,it);
     });
+    if(hasB) overlayBrush(c,brushLayer(items,c.canvas.width,c.canvas.height,scale,exclude));
     c.setTransform(scale,0,0,scale,0,0);
   }
   function clearMain(){ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,canvas.width,canvas.height);}
@@ -1777,14 +1795,31 @@ body.viewing #stage{cursor:default}
     /* pen or eraser */
     var isE=tool==='eraser', size0=isE?prefs.esize:(tool==='brush'?prefs.bsize:prefs.size);
     var w0=isE?size0:penWidth(size0,e);
-    prepBaseFromMain(); // 描き終わりに線をきれいに描き直すため、描く前の紙を取っておく
     live={t:'s',br:tool==='brush',c:prefs.color,e:isE,p:[[r1(p.x),r1(p.y),r1(w0)]],w:w0,cx:e.clientX,cy:e.clientY,ts:e.timeStamp};
+    if(live.br){
+      // 太筆：太筆以外の絵と、これまでの太筆の層を分けて用意し、描く間は2枚を重ね直す
+      var its=page().items, W=canvas.width, H=canvas.height;
+      var nb=document.createElement('canvas');nb.width=W;nb.height=H;
+      renderItems(nb.getContext('2d'),its.filter(function(it){return !isBrush(it);}),state.mode,K);
+      live.nb=nb;live.bl=brushLayer(its,W,H,K);
+      live.tmp=document.createElement('canvas');live.tmp.width=W;live.tmp.height=H;
+      brushFrame();
+      activeDraw={id:e.pointerId};setDrawing(true);
+      return;
+    }
+    prepBaseFromMain(); // 描き終わりに線をきれいに描き直すため、描く前の紙を取っておく
     ctx.save();ctx.setTransform(K,0,0,K,0,0);styleStroke(ctx,live);
     ctx.beginPath();ctx.arc(p.x,p.y,w0/2,0,Math.PI*2);ctx.fill();ctx.restore();
     activeDraw={id:e.pointerId};setDrawing(true);
   });
 
   var brRaf=0;
+  function brushFrame(){
+    var it=live, t=it.tmp.getContext('2d');
+    t.setTransform(1,0,0,1,0,0);t.clearRect(0,0,it.tmp.width,it.tmp.height);t.drawImage(it.bl,0,0);
+    t.setTransform(K,0,0,K,0,0);drawStroke(t,{c:it.c,p:it.p});
+    clearMain();ctx.drawImage(it.nb,0,0);overlayBrush(ctx,it.tmp);
+  }
   function addPoint(ev){
     var p=pt(ev), isE=live.e, size0=isE?prefs.esize:(live.br?prefs.bsize:prefs.size), w;
     var dt=Math.max(1,ev.timeStamp-live.ts), dist=Math.hypot(ev.clientX-live.cx,ev.clientY-live.cy);
@@ -1798,10 +1833,7 @@ body.viewing #stage{cursor:default}
     if(Math.abs(last[0]-np[0])<0.5&&Math.abs(last[1]-np[1])<0.5) return;
     q.push(np);
     if(live.br&&!isE){
-      if(!brRaf) brRaf=requestAnimationFrame(function(){
-        brRaf=0;if(!live) return;
-        var it=live;drawBaseThen(function(c){drawStroke(c,{c:it.c,br:1,p:it.p});});ctx.setTransform(1,0,0,1,0,0);
-      });
+      if(!brRaf) brRaf=requestAnimationFrame(function(){brRaf=0;if(live&&live.br) brushFrame();});
       return;
     }
     ctx.save();ctx.setTransform(K,0,0,K,0,0);styleStroke(ctx,live);
@@ -1885,8 +1917,11 @@ body.viewing #stage{cursor:default}
       var done={t:'s',c:it.c,e:it.e,p:simplify(it.p,0.35)};
       if(it.br&&!it.e) done.br=1;
       if(brRaf){cancelAnimationFrame(brRaf);brRaf=0;}
-      drawBaseThen(function(c){drawStroke(c,done);});ctx.setTransform(1,0,0,1,0,0);
-      commit(page().items.concat(done));
+      if(done.br){commit(page().items.concat(done));fullRender();}
+      else{
+        drawBaseThen(function(c){drawStroke(c,done);});ctx.setTransform(1,0,0,1,0,0);
+        commit(page().items.concat(done));
+      }
     }
   }
   stage.addEventListener('pointerup',function(e){endPointer(e,false);});
