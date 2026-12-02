@@ -364,7 +364,7 @@ body.viewing #stage{cursor:default}
       <button class="btn primary" id="mExport" type="button">書き出し</button>
       <button class="btn" id="mClose" type="button">閉じる</button>
     </div>
-    <p style="margin:0;font-size:12px">バージョン 2026-12-03a（色を変えると消しゴムになる不具合）</p>
+    <p style="margin:0;font-size:12px">バージョン 2026-12-03b（拡大を戻すときの誤タップ）</p>
   </div>
 </div>
 
@@ -1587,7 +1587,9 @@ body.viewing #stage{cursor:default}
     live=null;dragFrame=null;activeDraw=null;mvDrag=null;
     setDrawing(false);fullRender();updMvBox();
   }
+  var lastGestureAt=-1e9, swapTimer=0;
   function startGesture(){
+    lastGestureAt=performance.now();if(swapTimer){clearTimeout(swapTimer);swapTimer=0;}
     var t=touchList();if(t.length<2){gesture=null;return;}
     gesture={cx:(t[0].x+t[1].x)/2,cy:(t[0].y+t[1].y)/2,d:Math.hypot(t[0].x-t[1].x,t[0].y-t[1].y)||1};
   }
@@ -1747,6 +1749,7 @@ body.viewing #stage{cursor:default}
       viewCand={id:e.pointerId,x:e.clientX,y:e.clientY,t:e.timeStamp};
       return;
     }
+    if(e.pointerType==='touch'&&swapTimer){clearTimeout(swapTimer);swapTimer=0;}
     if(e.pointerType==='touch'){
       // ペンで描いている最中に手のひらが触れても、描画を止めない
       if(fingersBlocked()&&activeDraw) return;
@@ -1888,7 +1891,14 @@ body.viewing #stage{cursor:default}
       var penQuiet=performance.now()-lastPenContact>600&&!activeDraw;
       if(!cancel&&e.pointerType==='touch'&&!gesture&&penQuiet){
         if(prefs.tapSwap&&tdt<300&&Math.hypot(tdx,tdy)<10
-           &&(prefs.tool==='pen'||prefs.tool==='eraser'||prefs.tool==='brush')) swapPenEraser();
+           &&(prefs.tool==='pen'||prefs.tool==='eraser'||prefs.tool==='brush')){
+          // 2本指で拡大・縮小した直後の指のタップは無視する。
+          // また、すぐあとにもう1本の指が触れたら（拡大の操作の始まり）切り替えない
+          if(performance.now()-lastGestureAt>700){
+            if(swapTimer) clearTimeout(swapTimer);
+            swapTimer=setTimeout(function(){swapTimer=0;if(!gesture&&!touchList().length) swapPenEraser();},250);
+          }
+        }
         // 指で左右にはらうとページをめくる（最後のページで左へはらうと新しい紙）
         else if(tdt<700&&Math.abs(tdx)>60&&Math.abs(tdx)>1.5*Math.abs(tdy)){
           if(tdx<0) goNext(); else goPrev();
@@ -1896,6 +1906,7 @@ body.viewing #stage{cursor:default}
       }
     }
     pointers.delete(e.pointerId);
+    if(gesture) lastGestureAt=performance.now();
     if(gesture&&touchList().length<2) gesture=null;
     else if(gesture) startGesture();
     if(!activeDraw||e.pointerId!==activeDraw.id) return;
