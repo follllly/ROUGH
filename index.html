@@ -364,7 +364,7 @@ body.viewing #stage{cursor:default}
       <button class="btn primary" id="mExport" type="button">書き出し</button>
       <button class="btn" id="mClose" type="button">閉じる</button>
     </div>
-    <p style="margin:0;font-size:12px">バージョン 2026-12-01a（太筆は重ねても濃くならない）</p>
+    <p style="margin:0;font-size:12px">バージョン 2026-12-03a（色を変えると消しゴムになる不具合）</p>
   </div>
 </div>
 
@@ -1737,7 +1737,10 @@ body.viewing #stage{cursor:default}
       if(!prefs.penEver){prefs.penEver=true;save();}
     }
     try{stage.setPointerCapture(e.pointerId);}catch(err){}
+    // 色の窓が開いているときの指のタップは、窓を閉じるだけにする（ペン⇔消しゴムの切り替えにしない）
+    var popWasOpen=!$('#pop').hidden;
     togglePop(false);
+    if(popWasOpen&&e.pointerType==='touch'&&!viewing){e.preventDefault();return;}
     if(viewing){
       e.preventDefault();
       if(e.pointerType==='touch'&&touchList().length>=2){viewCand=null;startGesture();return;}
