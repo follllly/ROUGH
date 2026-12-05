@@ -60,6 +60,20 @@ body.editing .chrome{display:none}
 .ib:disabled{opacity:.3;cursor:default}
 .ib:not(:disabled):hover{background:var(--bg)}
 
+#lyPanel{position:fixed;right:12px;top:calc(64px + env(safe-area-inset-top));z-index:6;width:min(260px,calc(100% - 24px));background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:10px;box-shadow:0 8px 24px rgba(0,0,0,.2);display:flex;flex-direction:column;gap:10px}
+#lyPanel[hidden]{display:none}
+#lyList{display:flex;flex-direction:column;gap:4px;max-height:45vh;overflow:auto}
+.lyItem{display:flex;align-items:center;gap:8px;padding:8px 8px;border-radius:10px;border:1px solid transparent;font-size:14px}
+.lyItem.on{background:rgba(47,91,216,.1);border-color:var(--accent)}
+.lyItem .eye{border:0;background:transparent;width:30px;height:30px;border-radius:8px;font-size:16px;color:var(--ink)}
+.lyItem.hid .nm{opacity:.4}
+.lyItem .nm{flex:1}
+.lyItem .cnt{font-size:11px;color:var(--muted)}
+.lyRow2{display:flex;align-items:center;gap:8px}
+.lyRow2 input{flex:1}
+.lyBtns{display:flex;gap:6px}
+.lyBtns button{flex:1;border:1px solid var(--line);background:var(--bg,#fff);border-radius:10px;padding:8px 0;font:inherit;font-size:13px;color:var(--ink)}
+.lyBtns button:disabled{opacity:.35}
 #pop{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(78px + env(safe-area-inset-bottom));z-index:6;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:12px;box-shadow:0 8px 24px rgba(0,0,0,.2);display:flex;flex-direction:column;gap:12px;width:min(320px,calc(100% - 24px))}
 #pop[hidden]{display:none}
 .ltlab{font-size:12px;color:var(--muted);white-space:nowrap}
@@ -220,6 +234,7 @@ body.viewing #stage{cursor:default}
   <button class="ib" id="bZoom" type="button" aria-label="拡大を切り替え">×1</button>
   <button class="ib" id="bStrip" type="button" aria-label="ページの帯を表示" aria-pressed="false"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="7" width="5" height="10" rx="1"/><rect x="9.5" y="7" width="5" height="10" rx="1"/><rect x="16" y="7" width="5" height="10" rx="1"/></svg></button>
   <button class="ib" id="bView" type="button" aria-label="通して見る"><svg class="ic" viewBox="0 0 24 24"><path d="M8 5.5v13l10-6.5z"/></svg></button>
+  <button class="ib" id="bLayers" type="button" aria-label="レイヤー" aria-expanded="false"><svg class="ic" viewBox="0 0 24 24"><path d="M12 4l8 4-8 4-8-4z"/><path d="M4 12l8 4 8-4"/><path d="M4 16l8 4 8-4"/></svg><span id="lyNum">1</span></button>
   <button class="ib" id="bMenu" type="button" aria-label="メニュー"><svg class="ic" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button>
 </div>
 
@@ -238,6 +253,16 @@ body.viewing #stage{cursor:default}
 </div>
 <button id="dockOpen" class="chrome" type="button" hidden aria-label="道具を出す"><svg class="ic" viewBox="0 0 24 24"><path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 013 3L8 19l-4 1z"/></svg></button>
 
+<div id="lyPanel" class="chrome" hidden>
+  <div id="lyList"></div>
+  <div class="lyRow2"><span class="ltlab">濃さ</span><input id="lyOp" type="range" min="5" max="100" step="5" aria-label="レイヤーの濃さ"><span id="lyOpV" class="ltlab">100%</span></div>
+  <div class="lyBtns">
+    <button type="button" id="lyAdd">＋ 追加</button>
+    <button type="button" id="lyUp" aria-label="上へ">↑</button>
+    <button type="button" id="lyDown" aria-label="下へ">↓</button>
+    <button type="button" id="lyDel">削除</button>
+  </div>
+</div>
 <div id="pop" class="chrome" hidden>
   <div class="sw" id="swatches"></div>
   <div class="sz" id="ltRow">
@@ -364,7 +389,7 @@ body.viewing #stage{cursor:default}
       <button class="btn primary" id="mExport" type="button">書き出し</button>
       <button class="btn" id="mClose" type="button">閉じる</button>
     </div>
-    <p style="margin:0;font-size:12px">バージョン 2026-12-05b（太筆をもっと細く）</p>
+    <p style="margin:0;font-size:12px">バージョン 2026-12-05c（レイヤー）</p>
   </div>
 </div>
 
@@ -489,7 +514,36 @@ body.viewing #stage{cursor:default}
   }
 
   /* ---------- state ---------- */
-  function newPage(items,w,h){return {items:items||[],hist:[],fut:[],w:w||1000,h:h||1414};}
+  function newPage(items,w,h,L,cl){
+    items=items||[];
+    // レイヤーの指定がない線は、一番下のレイヤー（番号0）に置く
+    items.forEach(function(it){if(it&&it.l===undefined) it.l=0;});
+    var pg={items:items,hist:[],fut:[],w:w||1000,h:h||1414};
+    if(Array.isArray(L)&&L.length){
+      pg.L=L.filter(function(l){return l&&isNum(l.id);}).map(function(l){return {id:l.id,n:String(l.n||'レイヤー'),h:!!l.h,o:isNum(l.o)?clamp(l.o,0,100):100};});
+      if(isNum(cl)) pg.cl=cl;
+    }
+    return pg;
+  }
+  /* ---------- レイヤー ---------- */
+  // pg.L：下から上へ並んだレイヤー {id, n:名前, h:隠す, o:濃さ%}。線などは it.l にレイヤーの番号を持つ
+  function layersOf(pg){if(!pg.L||!pg.L.length){pg.L=[{id:0,n:'レイヤー1',h:false,o:100}];pg.cl=0;}return pg.L;}
+  function curLayer(pg){
+    var L=layersOf(pg);
+    for(var i=0;i<L.length;i++) if(L[i].id===pg.cl) return L[i];
+    pg.cl=L[L.length-1].id;return L[L.length-1];
+  }
+  function layerOfItem(pg,it){
+    var L=layersOf(pg), id=it.l||0;
+    for(var i=0;i<L.length;i++) if(L[i].id===id) return L[i];
+    return L[0];
+  }
+  // 戻したときに、消したレイヤーの線が戻ってきたら、そのレイヤーも作り直す
+  function healLayers(pg){
+    var L=layersOf(pg), have={};L.forEach(function(l){have[l.id]=1;});
+    pg.items.forEach(function(it){var id=it.l||0;if(!have[id]){have[id]=1;L.push({id:id,n:'レイヤー（戻した）',h:false,o:100});}});
+  }
+  function layerSimple(pg){var L=layersOf(pg);return L.length===1&&!L[0].h&&(L[0].o==null||L[0].o>=100);}
   var prefs={tool:'pen',color:INK,base:INK,light:0,size:6,esize:28,tsize:48,bsize:50,bcol:null,pcol:null,lastDraw:'pen',uimin:false,pstr:60,pcurve:100,pspeed:true,shape:'auto',input:'auto',penEver:false,tapSwap:true,strip:false};
   var PRESETS={flat:[0,100,false],normal:[60,100,true],brush:[100,70,true]};
   var state=null;
@@ -503,7 +557,7 @@ body.viewing #stage{cursor:default}
           if(!s||!s.pages||!s.pages.length){var d1=stdShape(m,m==='slide');st.docs[m]={cur:0,pages:[newPage([],d1.w,d1.h)]};return;}
           st.docs[m]={cur:clamp(s.cur||0,0,s.pages.length-1),pages:s.pages.map(function(pe){
             if(Array.isArray(pe)){var d0=stdShape(m,m==='slide');return newPage(pe,d0.w,d0.h);}
-            return newPage(pe.i,pe.w,pe.h);
+            return newPage(pe.i,pe.w,pe.h,pe.L,pe.cl);
           })};
         });
         if(d.prefs) Object.keys(prefs).forEach(function(k){if(d.prefs[k]!==undefined) prefs[k]=d.prefs[k];});
@@ -547,7 +601,7 @@ body.viewing #stage{cursor:default}
   function snapshotState(){
     var out={mode:state.mode,prefs:JSON.parse(JSON.stringify(prefs)),docs:{}};
 ['manga','slide','illust'].forEach(function(m){
-      out.docs[m]={cur:state.docs[m].cur,pages:state.docs[m].pages.map(function(p){return {i:p.items,w:p.w,h:p.h};})};
+      out.docs[m]={cur:state.docs[m].cur,pages:state.docs[m].pages.map(function(p){return {i:p.items,w:p.w,h:p.h,L:p.L,cl:p.cl};})};
     });
     return out;
   }
@@ -683,13 +737,15 @@ body.viewing #stage{cursor:default}
     sx=Math.round(sx);sy=Math.round(sy);
     if(sx<0||sy<0||sx>=W||sy>=H) return;
     var img=c.getImageData(0,0,W,H), d=img.data, i0=(sy*W+sx)*4;
-    var r0=d[i0],g0=d[i0+1],b0=d[i0+2],a0=d[i0+3], rgb=hexRgb(color);
-    if(a0===255&&r0===rgb[0]&&g0===rgb[1]&&b0===rgb[2]) return;
+    // レイヤーが複数あるときは、全部のレイヤーの線（fillRef）を見て塗る範囲を決め、塗るのは自分のレイヤー
+    var R=fillRef?fillRef.data:d;
+    var r0=R[i0],g0=R[i0+1],b0=R[i0+2],a0=R[i0+3], rgb=hexRgb(color);
+    if(!fillRef&&a0===255&&r0===rgb[0]&&g0===rgb[1]&&b0===rgb[2]) return;
     var TOL=200, vis=new Uint8Array(W*H), stack=[sx,sy];
     function m(x,y){
       var p=y*W+x;if(vis[p]) return false;
       var i=p*4;
-      return Math.abs(d[i]-r0)+Math.abs(d[i+1]-g0)+Math.abs(d[i+2]-b0)+Math.abs(d[i+3]-a0)<=TOL;
+      return Math.abs(R[i]-r0)+Math.abs(R[i+1]-g0)+Math.abs(R[i+2]-b0)+Math.abs(R[i+3]-a0)<=TOL;
     }
     while(stack.length){
       var y=stack.pop(), x=stack.pop(), lx=x, rx=x;
@@ -742,6 +798,36 @@ body.viewing #stage{cursor:default}
     return L;
   }
   function overTop(c,L){c.save();c.setTransform(1,0,0,1,0,0);c.globalCompositeOperation='source-over';c.drawImage(L,0,0);c.restore();}
+  var fillRef=null;
+  function freeCanvas(cv){if(cv){cv.width=0;cv.height=0;}}
+  // ページを描く。レイヤーごとに別の透明な紙に描いて、下から順に重ねる
+  // o: {exclude, items（描く線を差し替える）, only（描くレイヤーを選ぶ関数）, noAlpha}
+  function renderPage(c,pg,mode,scale,o){
+    o=o||{};
+    var items=o.items||pg.items, L=layersOf(pg);
+    if(layerSimple(pg)&&!o.only){renderItems(c,items,mode,scale,o.exclude);return;}
+    var W=c.canvas.width,H=c.canvas.height, vis={};
+    L.forEach(function(l){if(!l.h) vis[l.id]=1;});
+    var hasFill=items.some(function(it){return it.t==='fill';});
+    var refC=null;
+    if(hasFill){
+      refC=lineLayer(items.filter(function(it){return vis[layerOfItem(pg,it).id];}),W,H,mode,scale,o.exclude);
+      fillRef=refC.getContext('2d').getImageData(0,0,W,H);
+    }
+    var T=document.createElement('canvas');T.width=W;T.height=H;var tc=T.getContext('2d');
+    L.forEach(function(l,idx){
+      if(l.h) return;
+      if(o.only&&!o.only(l,idx)) return;
+      var its=items.filter(function(it){return layerOfItem(pg,it)===l;});
+      if(!its.length) return;
+      tc.setTransform(1,0,0,1,0,0);tc.clearRect(0,0,W,H);
+      renderItems(tc,its,mode,scale,o.exclude);
+      c.save();c.setTransform(1,0,0,1,0,0);c.globalCompositeOperation='source-over';
+      c.globalAlpha=o.noAlpha?1:(l.o==null?1:l.o/100);c.drawImage(T,0,0);c.restore();
+    });
+    fillRef=null;freeCanvas(refC);freeCanvas(T);
+    c.setTransform(scale,0,0,scale,0,0);
+  }
   function renderItems(c,items,mode,scale,exclude){
     c.setTransform(scale,0,0,scale,0,0);
     var hasB=items.some(function(it){return it!==exclude&&isBrush(it);});
@@ -762,11 +848,11 @@ body.viewing #stage{cursor:default}
   function clearMain(){ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,canvas.width,canvas.height);}
   function fullRender(exclude){
     clearMain();
-    renderItems(ctx,page().items,state.mode,K,exclude);
+    renderPage(ctx,page(),state.mode,K,{exclude:exclude});
   }
   function prepBase(exclude){
     base.width=canvas.width;base.height=canvas.height;
-    renderItems(bctx,page().items,state.mode,K,exclude);
+    renderPage(bctx,page(),state.mode,K,{exclude:exclude});
   }
   function prepBaseFromMain(){
     base.width=canvas.width;base.height=canvas.height;
@@ -857,6 +943,9 @@ body.viewing #stage{cursor:default}
   /* ---------- history ---------- */
   function commit(items){
     var p=page();
+    // 新しく描いたものは、今選んでいるレイヤーに置く
+    var cl=curLayer(p).id;
+    items.forEach(function(it){if(it.l===undefined) it.l=cl;});
     p.hist.push(p.items);if(p.hist.length>60) p.hist.shift();
     p.items=items;p.fut=[];
     save();syncUI();
@@ -864,13 +953,13 @@ body.viewing #stage{cursor:default}
   function undo(){
     leaveEdit();
     var p=page();if(!p.hist.length) return;
-    p.fut.push(p.items);p.items=p.hist.pop();
+    p.fut.push(p.items);p.items=p.hist.pop();healLayers(p);syncLayers();
     sel=null;fullRender();updateSelBox();save();syncUI();
   }
   function redo(){
     leaveEdit();
     var p=page();if(!p.fut.length) return;
-    p.hist.push(p.items);p.items=p.fut.pop();
+    p.hist.push(p.items);p.items=p.fut.pop();healLayers(p);syncLayers();
     sel=null;fullRender();updateSelBox();save();syncUI();
   }
 
@@ -902,6 +991,7 @@ body.viewing #stage{cursor:default}
     $('#vCount').textContent=(d.cur+1)+' / '+d.pages.length;
     syncPop();
     updMvBox();
+    syncLayers();
     scheduleStrip();
   }
   function syncPop(){
@@ -1157,7 +1247,7 @@ body.viewing #stage{cursor:default}
     var src=canvas;
     if(!isCur){
       tmpC.width=Math.round(pg.w*THS);tmpC.height=Math.round(pg.h*THS);
-      var tc=tmpC.getContext('2d');renderItems(tc,pg.items,state.mode,THS);src=tmpC;
+      var tc=tmpC.getContext('2d');renderPage(tc,pg,state.mode,THS);src=tmpC;
     }
     x.drawImage(src,0,0,th.width,th.height);
     pg._th=th;pg._ti=pg.items;pg._tm=state.mode;pg._tw=pg.w;pg._tz=pg.h;
@@ -1366,7 +1456,8 @@ body.viewing #stage{cursor:default}
       clearing=false;
       if(!ok) return;
       if(doc()!==d||d.cur!==i) return; // 保存の間に動かしたときは何もしない
-      d.pages[i]=blankPage();
+      var oldP=d.pages[i];d.pages[i]=blankPage();
+      if(oldP.L){d.pages[i].L=oldP.L.map(function(l){return Object.assign({},l);});d.pages[i].cl=oldP.cl;}
       sel=null;
       sizeCanvas();syncUI();save();
       toast('保存して白紙にしました');
@@ -1606,7 +1697,7 @@ body.viewing #stage{cursor:default}
   }
   function cancelDraw(){
     if(!activeDraw) return;
-    live=null;dragFrame=null;activeDraw=null;mvDrag=null;
+    freeLive(live);live=null;dragFrame=null;activeDraw=null;mvDrag=null;
     setDrawing(false);fullRender();updMvBox();
   }
   var lastGestureAt=-1e9, swapTimer=0;
@@ -1666,9 +1757,10 @@ body.viewing #stage{cursor:default}
   }
   // 選んだ線だけの絵（layer）と、選ばなかった線だけの絵（ubase）を作っておき、動かす間は2枚を重ねるだけにする
   function mvSelect(test){
-    var items=page().items, idx=[], box=null;
+    var items=page().items, idx=[], box=null, cly=curLayer(page());
     items.forEach(function(it,i){
       var ok=false;
+      if(layerOfItem(page(),it)!==cly) return; // 今のレイヤーの絵だけ選ぶ
       if(it.t==='s'){var n=0;it.p.forEach(function(q){if(test(q[0],q[1])) n++;});ok=n>=Math.max(1,it.p.length*0.5);}
       else if(it.t==='fill') ok=test(it.x,it.y);
       else{var b=itemBox(it);ok=test(b.x+b.w/2,b.y+b.h/2);}
@@ -1686,7 +1778,7 @@ body.viewing #stage{cursor:default}
     var set={};idx.forEach(function(i){set[i]=1;});
     var W=canvas.width,H=canvas.height;
     var ub=document.createElement('canvas');ub.width=W;ub.height=H;
-    renderItems(ub.getContext('2d'),items.filter(function(_,i){return !set[i];}),state.mode,K);
+    renderPage(ub.getContext('2d'),page(),state.mode,K,{items:items.filter(function(_,i){return !set[i];})});
     var A=ctx.getImageData(0,0,W,H), B=ub.getContext('2d').getImageData(0,0,W,H), a=A.data, bd=B.data;
     for(var k=0;k<a.length;k+=4){
       if(a[k]===bd[k]&&a[k+1]===bd[k+1]&&a[k+2]===bd[k+2]&&a[k+3]===bd[k+3]) a[k+3]=0;
@@ -1762,8 +1854,8 @@ body.viewing #stage{cursor:default}
     }
     try{stage.setPointerCapture(e.pointerId);}catch(err){}
     // 色の窓が開いているときの指のタップは、窓を閉じるだけにする（ペン⇔消しゴムの切り替えにしない）
-    var popWasOpen=!$('#pop').hidden;
-    togglePop(false);
+    var popWasOpen=!$('#pop').hidden||!$('#lyPanel').hidden;
+    togglePop(false);toggleLayers(false);
     if(popWasOpen&&e.pointerType==='touch'&&!viewing){e.preventDefault();return;}
     if(viewing){
       e.preventDefault();
@@ -1809,8 +1901,13 @@ body.viewing #stage{cursor:default}
     if(sel){sel=null;updateSelBox();}
 
     if(tool==='bucket'){
-      floodFill(ctx,p.x*K,p.y*K,prefs.color);
-      commit(page().items.concat({t:'fill',x:r1(p.x),y:r1(p.y),c:prefs.color}));
+      if(layerSimple(page())){
+        floodFill(ctx,p.x*K,p.y*K,prefs.color);
+        commit(page().items.concat({t:'fill',x:r1(p.x),y:r1(p.y),c:prefs.color}));
+      }else{
+        if(curLayer(page()).h){toast('このレイヤーは隠れています');return;}
+        commit(page().items.concat({t:'fill',x:r1(p.x),y:r1(p.y),c:prefs.color}));fullRender();
+      }
       return;
     }
     if(tool==='frame'){
@@ -1823,15 +1920,39 @@ body.viewing #stage{cursor:default}
     /* pen or eraser */
     var isE=tool==='eraser', size0=isE?prefs.esize:(tool==='brush'?prefs.bsize:prefs.size);
     var w0=isE?size0:penWidth(size0,e);
+    var pgL=page(), cly=curLayer(pgL);
+    if(cly.h){toast('このレイヤーは隠れています');return;}
     live={t:'s',br:tool==='brush',c:prefs.color,e:isE,p:[[r1(p.x),r1(p.y),r1(w0)]],w:w0,cx:e.clientX,cy:e.clientY,ts:e.timeStamp};
+    if(!layerSimple(pgL)){
+      // レイヤーがあるとき：下のレイヤー・今のレイヤー・上のレイヤーを分けて用意し、描く間は3枚を重ね直す
+      var Lx=layersOf(pgL), ci=Lx.indexOf(cly), W0=canvas.width, H0=canvas.height;
+      function mk(){var cv=document.createElement('canvas');cv.width=W0;cv.height=H0;return cv;}
+      live.layered=true;live.alpha=cly.o==null?1:cly.o/100;
+      live.lower=mk();renderPage(live.lower.getContext('2d'),pgL,state.mode,K,{only:function(l,i){return i<ci;}});
+      live.upper=mk();renderPage(live.upper.getContext('2d'),pgL,state.mode,K,{only:function(l,i){return i>ci;}});
+      live.curC=mk();renderPage(live.curC.getContext('2d'),pgL,state.mode,K,{only:function(l){return l===cly;},noAlpha:true});
+    }
     if(live.br){
       // 太筆：太筆以外の絵と、これまでの太筆の層を分けて用意し、描く間は2枚を重ね直す
       var its=page().items, W=canvas.width, H=canvas.height;
+      if(live.layered) its=its.filter(function(it){return layerOfItem(pgL,it)===cly;});
       var nb=document.createElement('canvas');nb.width=W;nb.height=H;
-      renderItems(nb.getContext('2d'),its.filter(function(it){return !isBrush(it);}),state.mode,K);
+      if(live.layered){freeCanvas(live.curC);live.curC=null;
+        // 今のレイヤーの、太筆以外の絵（塗りの範囲は全部のレイヤーの線で決める）
+        renderPage(nb.getContext('2d'),{L:pgL.L,cl:pgL.cl,items:pgL.items.filter(function(it){return !isBrush(it);})},state.mode,K,{only:function(l){return l===cly;},noAlpha:true});
+      }
+      else renderItems(nb.getContext('2d'),its.filter(function(it){return !isBrush(it);}),state.mode,K);
       live.nb=nb;live.bl=brushLayer(its,W,H,K);live.ll=lineLayer(its,W,H,state.mode,K);
       live.tmp=document.createElement('canvas');live.tmp.width=W;live.tmp.height=H;
       brushFrame();
+      activeDraw={id:e.pointerId};setDrawing(true);
+      return;
+    }
+    if(live.layered){
+      var lc=live.curC.getContext('2d');
+      lc.save();lc.setTransform(K,0,0,K,0,0);styleStroke(lc,live);
+      lc.beginPath();lc.arc(p.x,p.y,w0/2,0,Math.PI*2);lc.fill();lc.restore();
+      layerFrame(live.curC);
       activeDraw={id:e.pointerId};setDrawing(true);
       return;
     }
@@ -1842,12 +1963,27 @@ body.viewing #stage{cursor:default}
   });
 
   var brRaf=0;
+  function layerFrame(cur){
+    var it=live;
+    clearMain();ctx.drawImage(it.lower,0,0);
+    ctx.save();ctx.globalAlpha=it.alpha;ctx.drawImage(cur,0,0);ctx.restore();
+    ctx.drawImage(it.upper,0,0);
+  }
+  var layRaf=0;
   function brushFrame(){
     var it=live, t=it.tmp.getContext('2d');
     t.setTransform(1,0,0,1,0,0);t.clearRect(0,0,it.tmp.width,it.tmp.height);t.drawImage(it.bl,0,0);
     t.setTransform(K,0,0,K,0,0);drawStroke(t,{c:it.c,p:it.p});
+    if(it.layered){
+      if(!it.comp){it.comp=document.createElement('canvas');it.comp.width=canvas.width;it.comp.height=canvas.height;}
+      var cx2=it.comp.getContext('2d');cx2.setTransform(1,0,0,1,0,0);cx2.clearRect(0,0,it.comp.width,it.comp.height);
+      cx2.drawImage(it.nb,0,0);overlayBrush(cx2,it.tmp);overTop(cx2,it.ll);
+      layerFrame(it.comp);
+      return;
+    }
     clearMain();ctx.drawImage(it.nb,0,0);overlayBrush(ctx,it.tmp);overTop(ctx,it.ll);
   }
+  function freeLive(it){if(!it) return;['nb','bl','ll','tmp','lower','upper','curC','comp'].forEach(function(k){freeCanvas(it[k]);it[k]=null;});}
   function addPoint(ev){
     var p=pt(ev), isE=live.e, size0=isE?prefs.esize:(live.br?prefs.bsize:prefs.size), w;
     var dt=Math.max(1,ev.timeStamp-live.ts), dist=Math.hypot(ev.clientX-live.cx,ev.clientY-live.cy);
@@ -1862,6 +1998,12 @@ body.viewing #stage{cursor:default}
     q.push(np);
     if(live.br&&!isE){
       if(!brRaf) brRaf=requestAnimationFrame(function(){brRaf=0;if(live&&live.br) brushFrame();});
+      return;
+    }
+    if(live.layered){
+      var lc=live.curC.getContext('2d');
+      lc.save();lc.setTransform(K,0,0,K,0,0);styleStroke(lc,live);segment(lc,q,q.length-2);lc.restore();
+      if(!layRaf) layRaf=requestAnimationFrame(function(){layRaf=0;if(live&&live.layered&&live.curC) layerFrame(live.curC);});
       return;
     }
     ctx.save();ctx.setTransform(K,0,0,K,0,0);styleStroke(ctx,live);
@@ -1949,11 +2091,13 @@ body.viewing #stage{cursor:default}
     }
     if(live){
       var it=live;live=null;
+      if(layRaf){cancelAnimationFrame(layRaf);layRaf=0;}
+      freeLive(it);
       if(cancel){fullRender();return;}
       var done={t:'s',c:it.c,e:it.e,p:simplify(it.p,0.35)};
       if(it.br&&!it.e) done.br=1;
       if(brRaf){cancelAnimationFrame(brRaf);brRaf=0;}
-      if(done.br){commit(page().items.concat(done));fullRender();}
+      if(done.br||it.layered){commit(page().items.concat(done));fullRender();}
       else{
         drawBaseThen(function(c){drawStroke(c,done);});ctx.setTransform(1,0,0,1,0,0);
         commit(page().items.concat(done));
@@ -2004,7 +2148,7 @@ body.viewing #stage{cursor:default}
     c.width=Math.round(pg.w*scale);c.height=Math.round(pg.h*scale);
     var x=c.getContext('2d');x.fillStyle=PAPER;x.fillRect(0,0,c.width,c.height);
     var layer=document.createElement('canvas');layer.width=c.width;layer.height=c.height;
-    renderItems(layer.getContext('2d'),pg.items,mode,scale);
+    renderPage(layer.getContext('2d'),pg,mode,scale);
     x.drawImage(layer,0,0);
     return c;
   }
@@ -2184,15 +2328,16 @@ body.viewing #stage{cursor:default}
     if(!it||typeof it!=='object') return null;
     if(it.t==='s'&&Array.isArray(it.p)){
       var pts=it.p.filter(function(q){return Array.isArray(q)&&isNum(q[0])&&isNum(q[1])&&isNum(q[2]);});
-      return pts.length?{t:'s',c:okColor(it.c),e:!!it.e,p:pts}:null;
+      if(!pts.length) return null;
+      var so={t:'s',c:okColor(it.c),e:!!it.e,p:pts};if(it.br) so.br=1;if(isNum(it.l)) so.l=it.l;return so;
     }
     if(it.t==='rects'&&Array.isArray(it.list)){
       var l=it.list.filter(function(r){return Array.isArray(r)&&r.length===4&&r.every(isNum);});
-      return l.length?{t:'rects',list:l}:null;
+      return l.length?(isNum(it.l)?{t:'rects',list:l,l:it.l}:{t:'rects',list:l}):null;
     }
     if(it.t==='text'&&typeof it.str==='string'&&isNum(it.x)&&isNum(it.y)&&isNum(it.s))
-      return {t:'text',x:it.x,y:it.y,s:clamp(it.s,8,400),c:okColor(it.c),str:it.str};
-    if(it.t==='fill'&&isNum(it.x)&&isNum(it.y)) return {t:'fill',x:it.x,y:it.y,c:okColor(it.c)};
+      return {t:'text',x:it.x,y:it.y,s:clamp(it.s,8,400),c:okColor(it.c),str:it.str,l:isNum(it.l)?it.l:0};
+    if(it.t==='fill'&&isNum(it.x)&&isNum(it.y)) return {t:'fill',x:it.x,y:it.y,c:okColor(it.c),l:isNum(it.l)?it.l:0};
     return null;
   }
   function readNotebook(o){
@@ -2201,7 +2346,7 @@ body.viewing #stage{cursor:default}
     var pages=o.pages.map(function(pe){
       var w=isNum(pe&&pe.w)?clamp(pe.w,200,4000):d0.w, h=isNum(pe&&pe.h)?clamp(pe.h,200,4000):d0.h;
       var items=Array.isArray(pe&&pe.i)?pe.i.map(cleanItem).filter(Boolean):[];
-      return newPage(items,w,h);
+      return newPage(items,w,h,pe&&pe.L,pe&&pe.cl);
     });
     return {mode:mode,pages:pages,cur:isNum(o.cur)?clamp(Math.round(o.cur),0,pages.length-1):0,newer:(o.version||1)>RAFU_VERSION};
   }
@@ -2209,7 +2354,7 @@ body.viewing #stage{cursor:default}
     leaveEdit();
     var d=doc(), name=cleanName($('#rafuName').value)+'.rafu';
     var obj={format:'rafucho',version:RAFU_VERSION,app:'ラフ帳',savedAt:new Date().toISOString(),mode:state.mode,cur:d.cur,
-      pages:d.pages.map(function(p){return {i:p.items,w:p.w,h:p.h};})};
+      pages:d.pages.map(function(p){return {i:p.items,w:p.w,h:p.h,L:p.L,cl:p.cl};})};
     packRafu(obj).then(function(b){closeSheet('menuSheet');deliver(b,name);})
       .catch(function(){toast('ファイルを作れませんでした');});
   });
@@ -2368,6 +2513,64 @@ body.viewing #stage{cursor:default}
     function up(e){if(drag){drag=null;refSave();}}
     refBox.addEventListener('pointerup',up);refBox.addEventListener('pointercancel',up);
   })();
+
+  /* ---------- レイヤーの窓 ---------- */
+  function syncLayers(){
+    var pg=page(), L=layersOf(pg), cur=curLayer(pg), list=$('#lyList');
+    $('#lyNum').textContent=String(L.indexOf(cur)+1);
+    if($('#lyPanel').hidden) return;
+    list.innerHTML='';
+    var counts={};pg.items.forEach(function(it){var id=layerOfItem(pg,it).id;counts[id]=(counts[id]||0)+1;});
+    L.slice().reverse().forEach(function(l){
+      var row=document.createElement('div');row.className='lyItem'+(l===cur?' on':'')+(l.h?' hid':'');
+      var eye=document.createElement('button');eye.type='button';eye.className='eye';eye.textContent=l.h?'－':'👁';
+      eye.setAttribute('aria-label',l.h?'表示する':'隠す');
+      eye.addEventListener('click',function(ev){ev.stopPropagation();l.h=!l.h;fullRender();save();syncLayers();});
+      var nm=document.createElement('span');nm.className='nm';nm.textContent=l.n;
+      var ct=document.createElement('span');ct.className='cnt';ct.textContent=counts[l.id]?counts[l.id]+'個':'空';
+      row.appendChild(eye);row.appendChild(nm);row.appendChild(ct);
+      row.addEventListener('click',function(){pg.cl=l.id;mv=null;updMvBox();save();syncLayers();});
+      list.appendChild(row);
+    });
+    var i=L.indexOf(cur);
+    $('#lyUp').disabled=i>=L.length-1;$('#lyDown').disabled=i<=0;$('#lyDel').disabled=L.length<=1;
+    $('#lyOp').value=cur.o==null?100:cur.o;$('#lyOpV').textContent=(cur.o==null?100:cur.o)+'%';
+  }
+  function toggleLayers(force){
+    var pn=$('#lyPanel'), open=force!==undefined?force:pn.hidden;
+    pn.hidden=!open;$('#bLayers').setAttribute('aria-expanded',String(open));
+    if(open){togglePop(false);syncLayers();}
+  }
+  $('#bLayers').addEventListener('click',function(){leaveEdit();toggleLayers();});
+  $('#lyAdd').addEventListener('click',function(){
+    var pg=page(), L=layersOf(pg), cur=curLayer(pg), id=0, num=0;
+    L.forEach(function(l){id=Math.max(id,l.id);var m=/^レイヤー(\d+)$/.exec(l.n);if(m) num=Math.max(num,+m[1]);});
+    var nl={id:id+1,n:'レイヤー'+(Math.max(num,L.length)+1),h:false,o:100};
+    L.splice(L.indexOf(cur)+1,0,nl);pg.cl=nl.id;
+    save();syncLayers();fullRender();toast(nl.n+'を足しました');
+  });
+  function moveLayer(dir){
+    var pg=page(), L=layersOf(pg), cur=curLayer(pg), i=L.indexOf(cur), j=i+dir;
+    if(j<0||j>=L.length) return;
+    L[i]=L[j];L[j]=cur;fullRender();save();syncLayers();
+  }
+  $('#lyUp').addEventListener('click',function(){moveLayer(1);});
+  $('#lyDown').addEventListener('click',function(){moveLayer(-1);});
+  $('#lyDel').addEventListener('click',function(){
+    var pg=page(), L=layersOf(pg);if(L.length<=1) return;
+    var cur=curLayer(pg), i=L.indexOf(cur);
+    var had=pg.items.some(function(it){return layerOfItem(pg,it)===cur;});
+    L.splice(i,1);pg.cl=L[Math.max(0,i-1)].id;
+    if(had) commit(pg.items.filter(function(it){return (it.l||0)!==cur.id;}));
+    fullRender();save();syncLayers();
+    toast(had?cur.n+'を消しました（「戻す」で絵は戻ります）':cur.n+'を消しました');
+  });
+  var lyRaf=0;
+  $('#lyOp').addEventListener('input',function(){
+    var cur=curLayer(page());cur.o=Number(this.value);$('#lyOpV').textContent=cur.o+'%';
+    if(!lyRaf) lyRaf=requestAnimationFrame(function(){lyRaf=0;fullRender();});
+  });
+  $('#lyOp').addEventListener('change',function(){save();});
 
   /* ---------- boot ---------- */
   var resizeTimer=null;
