@@ -65,7 +65,9 @@ body.editing .chrome{display:none}
 #lyList{display:flex;flex-direction:column;gap:4px;max-height:45vh;overflow:auto}
 .lyItem{display:flex;align-items:center;gap:8px;padding:8px 8px;border-radius:10px;border:1px solid transparent;font-size:14px}
 .lyItem.on{background:rgba(47,91,216,.1);border-color:var(--accent)}
-.lyItem .eye{border:0;background:transparent;width:30px;height:30px;border-radius:8px;font-size:16px;color:var(--ink)}
+.lyItem .eye{border:0;background:transparent;width:30px;height:30px;border-radius:8px;color:var(--ink);display:inline-flex;align-items:center;justify-content:center;padding:0}
+.lyItem .eye .ic{width:20px;height:20px}
+.lyItem.hid .eye{opacity:.4}
 .lyItem.hid .nm{opacity:.4}
 .lyItem .nm{flex:1}
 .lyItem .cnt{font-size:11px;color:var(--muted)}
@@ -389,7 +391,7 @@ body.viewing #stage{cursor:default}
       <button class="btn primary" id="mExport" type="button">書き出し</button>
       <button class="btn" id="mClose" type="button">閉じる</button>
     </div>
-    <p style="margin:0;font-size:12px">バージョン 2026-12-05c（レイヤー）</p>
+    <p style="margin:0;font-size:12px">バージョン 2026-12-05d（レイヤー）</p>
   </div>
 </div>
 
@@ -2523,7 +2525,9 @@ body.viewing #stage{cursor:default}
     var counts={};pg.items.forEach(function(it){var id=layerOfItem(pg,it).id;counts[id]=(counts[id]||0)+1;});
     L.slice().reverse().forEach(function(l){
       var row=document.createElement('div');row.className='lyItem'+(l===cur?' on':'')+(l.h?' hid':'');
-      var eye=document.createElement('button');eye.type='button';eye.className='eye';eye.textContent=l.h?'－':'👁';
+      var eye=document.createElement('button');eye.type='button';eye.className='eye';
+      // 線だけの目の記号。隠しているときは斜線を入れて薄くする
+      eye.innerHTML='<svg class="ic" viewBox="0 0 24 24"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z"/><circle cx="12" cy="12" r="2.6"/>'+(l.h?'<path d="M4 20L20 4"/>':'')+'</svg>';
       eye.setAttribute('aria-label',l.h?'表示する':'隠す');
       eye.addEventListener('click',function(ev){ev.stopPropagation();l.h=!l.h;fullRender();save();syncLayers();});
       var nm=document.createElement('span');nm.className='nm';nm.textContent=l.n;
