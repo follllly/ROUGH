@@ -391,7 +391,7 @@ body.viewing #stage{cursor:default}
       <button class="btn primary" id="mExport" type="button">書き出し</button>
       <button class="btn" id="mClose" type="button">閉じる</button>
     </div>
-    <p style="margin:0;font-size:12px">バージョン 2026-12-05d（レイヤー）</p>
+    <p style="margin:0;font-size:12px">バージョン 2026-12-05e（ペンの反応）</p>
   </div>
 </div>
 
@@ -848,17 +848,48 @@ body.viewing #stage{cursor:default}
     c.setTransform(scale,0,0,scale,0,0);
   }
   function clearMain(){ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,canvas.width,canvas.height);}
+  // レイヤーが複数あるとき、「今のレイヤーまで」と「それより上」の2枚を描いて取っておく。
+  // ペンで描く間はこの2枚を重ね直すだけなので、描き始めと描き終わりが速い
+  var lc={pg:null};
+  function lcSig(pg){return JSON.stringify([pg.L,pg.cl,state.mode,K,canvas.width,canvas.height]);}
+  function lcValid(pg){return lc.pg===pg&&lc.items===pg.items&&lc.sig===lcSig(pg)&&lc.below;}
+  function lcFree(){freeCanvas(lc.below);freeCanvas(lc.upper);lc={pg:null};}
+  function lcBuild(pg){
+    var L=layersOf(pg), ci=L.indexOf(curLayer(pg)), W=canvas.width, H=canvas.height;
+    if(!lc.below){lc.below=document.createElement('canvas');}
+    if(lc.below.width!==W||lc.below.height!==H){lc.below.width=W;lc.below.height=H;}
+    var bx=lc.below.getContext('2d');bx.setTransform(1,0,0,1,0,0);bx.clearRect(0,0,W,H);
+    renderPage(bx,pg,state.mode,K,{only:function(l,i){return i<=ci;}});
+    var above=L.some(function(l,i){return i>ci&&!l.h&&pg.items.some(function(it){return layerOfItem(pg,it)===l;});});
+    if(above){
+      if(!lc.upper){lc.upper=document.createElement('canvas');}
+      if(lc.upper.width!==W||lc.upper.height!==H){lc.upper.width=W;lc.upper.height=H;}
+      var ux=lc.upper.getContext('2d');ux.setTransform(1,0,0,1,0,0);ux.clearRect(0,0,W,H);
+      renderPage(ux,pg,state.mode,K,{only:function(l,i){return i>ci;}});
+    }else{freeCanvas(lc.upper);lc.upper=null;}
+    lc.pg=pg;lc.items=pg.items;lc.sig=lcSig(pg);
+  }
+  function lcShow(){
+    clearMain();ctx.drawImage(lc.below,0,0);if(lc.upper) ctx.drawImage(lc.upper,0,0);
+  }
   function fullRender(exclude){
+    var pg=page();
+    if(!exclude&&!layerSimple(pg)){
+      if(!lcValid(pg)) lcBuild(pg);
+      lcShow();return;
+    }
+    if(lc.pg) lcFree();
     clearMain();
-    renderPage(ctx,page(),state.mode,K,{exclude:exclude});
+    renderPage(ctx,pg,state.mode,K,{exclude:exclude});
   }
   function prepBase(exclude){
     base.width=canvas.width;base.height=canvas.height;
     renderPage(bctx,page(),state.mode,K,{exclude:exclude});
   }
   function prepBaseFromMain(){
-    base.width=canvas.width;base.height=canvas.height;
-    bctx.setTransform(1,0,0,1,0,0);bctx.drawImage(canvas,0,0);
+    // 同じ大きさなら作り直さずに消して使う（作り直すと時間がかかる）
+    if(base.width!==canvas.width||base.height!==canvas.height){base.width=canvas.width;base.height=canvas.height;}
+    bctx.setTransform(1,0,0,1,0,0);bctx.clearRect(0,0,base.width,base.height);bctx.drawImage(canvas,0,0);
   }
   function drawBaseThen(fn){
     clearMain();ctx.drawImage(base,0,0);
@@ -1699,6 +1730,7 @@ body.viewing #stage{cursor:default}
   }
   function cancelDraw(){
     if(!activeDraw) return;
+    if(live&&live.fast) lc.pg=null;
     freeLive(live);live=null;dragFrame=null;activeDraw=null;mvDrag=null;
     setDrawing(false);fullRender();updMvBox();
   }
@@ -1925,6 +1957,19 @@ body.viewing #stage{cursor:default}
     var pgL=page(), cly=curLayer(pgL);
     if(cly.h){toast('このレイヤーは隠れています');return;}
     live={t:'s',br:tool==='brush',c:prefs.color,e:isE,p:[[r1(p.x),r1(p.y),r1(w0)]],w:w0,cx:e.clientX,cy:e.clientY,ts:e.timeStamp};
+    if(!layerSimple(pgL)&&!isE&&tool!=='brush'){
+      // ペン：取っておいた「今のレイヤーまで」の絵に直接描き、上のレイヤーを重ねて見せる
+      if(!lcValid(pgL)) lcBuild(pgL);
+      if(base.width!==canvas.width||base.height!==canvas.height){base.width=canvas.width;base.height=canvas.height;}
+      bctx.setTransform(1,0,0,1,0,0);bctx.clearRect(0,0,base.width,base.height);bctx.drawImage(lc.below,0,0);
+      live.fast=true;live.alpha=cly.o==null?1:cly.o/100;
+      var fx=lc.below.getContext('2d');
+      fx.save();fx.setTransform(K,0,0,K,0,0);fx.globalAlpha=live.alpha;styleStroke(fx,live);
+      fx.beginPath();fx.arc(p.x,p.y,w0/2,0,Math.PI*2);fx.fill();fx.restore();
+      lcShow();
+      activeDraw={id:e.pointerId};setDrawing(true);
+      return;
+    }
     if(!layerSimple(pgL)){
       // レイヤーがあるとき：下のレイヤー・今のレイヤー・上のレイヤーを分けて用意し、描く間は3枚を重ね直す
       var Lx=layersOf(pgL), ci=Lx.indexOf(cly), W0=canvas.width, H0=canvas.height;
@@ -1951,9 +1996,9 @@ body.viewing #stage{cursor:default}
       return;
     }
     if(live.layered){
-      var lc=live.curC.getContext('2d');
-      lc.save();lc.setTransform(K,0,0,K,0,0);styleStroke(lc,live);
-      lc.beginPath();lc.arc(p.x,p.y,w0/2,0,Math.PI*2);lc.fill();lc.restore();
+      var lc3=live.curC.getContext('2d');
+      lc3.save();lc3.setTransform(K,0,0,K,0,0);styleStroke(lc3,live);
+      lc3.beginPath();lc3.arc(p.x,p.y,w0/2,0,Math.PI*2);lc3.fill();lc3.restore();
       layerFrame(live.curC);
       activeDraw={id:e.pointerId};setDrawing(true);
       return;
@@ -2002,9 +2047,15 @@ body.viewing #stage{cursor:default}
       if(!brRaf) brRaf=requestAnimationFrame(function(){brRaf=0;if(live&&live.br) brushFrame();});
       return;
     }
+    if(live.fast){
+      var fx=lc.below.getContext('2d');
+      fx.save();fx.setTransform(K,0,0,K,0,0);fx.globalAlpha=live.alpha;styleStroke(fx,live);segment(fx,q,q.length-2);fx.restore();
+      if(!layRaf) layRaf=requestAnimationFrame(function(){layRaf=0;if(live&&live.fast) lcShow();});
+      return;
+    }
     if(live.layered){
-      var lc=live.curC.getContext('2d');
-      lc.save();lc.setTransform(K,0,0,K,0,0);styleStroke(lc,live);segment(lc,q,q.length-2);lc.restore();
+      var lc2=live.curC.getContext('2d');
+      lc2.save();lc2.setTransform(K,0,0,K,0,0);styleStroke(lc2,live);segment(lc2,q,q.length-2);lc2.restore();
       if(!layRaf) layRaf=requestAnimationFrame(function(){layRaf=0;if(live&&live.layered&&live.curC) layerFrame(live.curC);});
       return;
     }
@@ -2095,11 +2146,21 @@ body.viewing #stage{cursor:default}
       var it=live;live=null;
       if(layRaf){cancelAnimationFrame(layRaf);layRaf=0;}
       freeLive(it);
-      if(cancel){fullRender();return;}
+      if(cancel){if(it.fast) lc.pg=null;fullRender();return;}
       var done={t:'s',c:it.c,e:it.e,p:simplify(it.p,0.35)};
       if(it.br&&!it.e) done.br=1;
       if(brRaf){cancelAnimationFrame(brRaf);brRaf=0;}
-      if(done.br||it.layered){commit(page().items.concat(done));fullRender();}
+      if(it.fast){
+        // 描く前の絵に、きれいな線を描き直す
+        var pgF=page(), fx=lc.below.getContext('2d');
+        fx.setTransform(1,0,0,1,0,0);fx.clearRect(0,0,lc.below.width,lc.below.height);fx.drawImage(base,0,0);
+        fx.save();fx.setTransform(K,0,0,K,0,0);fx.globalAlpha=it.alpha;drawStroke(fx,done);fx.restore();
+        commit(pgF.items.concat(done));
+        // 塗りがあると、新しい線で塗る範囲が変わることがあるので、そのときだけ全部描き直す
+        if(pgF.items.some(function(x){return x.t==='fill';})){lc.pg=null;fullRender();}
+        else{lc.items=pgF.items;lcShow();}
+      }
+      else if(done.br||it.layered){commit(page().items.concat(done));fullRender();}
       else{
         drawBaseThen(function(c){drawStroke(c,done);});ctx.setTransform(1,0,0,1,0,0);
         commit(page().items.concat(done));
@@ -2533,7 +2594,7 @@ body.viewing #stage{cursor:default}
       var nm=document.createElement('span');nm.className='nm';nm.textContent=l.n;
       var ct=document.createElement('span');ct.className='cnt';ct.textContent=counts[l.id]?counts[l.id]+'個':'空';
       row.appendChild(eye);row.appendChild(nm);row.appendChild(ct);
-      row.addEventListener('click',function(){pg.cl=l.id;mv=null;updMvBox();save();syncLayers();});
+      row.addEventListener('click',function(){pg.cl=l.id;mv=null;updMvBox();save();syncLayers();fullRender();});
       list.appendChild(row);
     });
     var i=L.indexOf(cur);
