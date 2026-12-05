@@ -364,7 +364,7 @@ body.viewing #stage{cursor:default}
       <button class="btn primary" id="mExport" type="button">書き出し</button>
       <button class="btn" id="mClose" type="button">閉じる</button>
     </div>
-    <p style="margin:0;font-size:12px">バージョン 2026-12-03b（拡大を戻すときの誤タップ）</p>
+    <p style="margin:0;font-size:12px">バージョン 2026-12-05a（太筆で線の色が変わらないように）</p>
   </div>
 </div>
 
@@ -729,6 +729,19 @@ body.viewing #stage{cursor:default}
   function overlayBrush(c,L){
     c.save();c.setTransform(1,0,0,1,0,0);c.globalCompositeOperation='multiply';c.drawImage(L,0,0);c.restore();
   }
+  // ペンの線・文字・コマだけの層（塗りを除く）。太筆を重ねたあと一番上に描き直して、線の色を元のままにする
+  function lineLayer(items,w,h,mode,scale,exclude){
+    var L=document.createElement('canvas');L.width=w;L.height=h;
+    var x=L.getContext('2d');x.setTransform(scale,0,0,scale,0,0);
+    items.forEach(function(it){
+      if(it===exclude||isBrush(it)||it.t==='fill') return;
+      if(it.t==='rects') drawRects(x,it,FMT[mode].lw);
+      else if(it.t==='text') drawText(x,it);
+      else drawStroke(x,it);
+    });
+    return L;
+  }
+  function overTop(c,L){c.save();c.setTransform(1,0,0,1,0,0);c.globalCompositeOperation='source-over';c.drawImage(L,0,0);c.restore();}
   function renderItems(c,items,mode,scale,exclude){
     c.setTransform(scale,0,0,scale,0,0);
     var hasB=items.some(function(it){return it!==exclude&&isBrush(it);});
@@ -739,7 +752,11 @@ body.viewing #stage{cursor:default}
       else if(it.t==='fill') floodFill(c,it.x*scale,it.y*scale,it.c);
       else drawStroke(c,it);
     });
-    if(hasB) overlayBrush(c,brushLayer(items,c.canvas.width,c.canvas.height,scale,exclude));
+    if(hasB){
+      var W=c.canvas.width,H=c.canvas.height;
+      overlayBrush(c,brushLayer(items,W,H,scale,exclude));
+      overTop(c,lineLayer(items,W,H,mode,scale,exclude));
+    }
     c.setTransform(scale,0,0,scale,0,0);
   }
   function clearMain(){ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,canvas.width,canvas.height);}
@@ -1807,7 +1824,7 @@ body.viewing #stage{cursor:default}
       var its=page().items, W=canvas.width, H=canvas.height;
       var nb=document.createElement('canvas');nb.width=W;nb.height=H;
       renderItems(nb.getContext('2d'),its.filter(function(it){return !isBrush(it);}),state.mode,K);
-      live.nb=nb;live.bl=brushLayer(its,W,H,K);
+      live.nb=nb;live.bl=brushLayer(its,W,H,K);live.ll=lineLayer(its,W,H,state.mode,K);
       live.tmp=document.createElement('canvas');live.tmp.width=W;live.tmp.height=H;
       brushFrame();
       activeDraw={id:e.pointerId};setDrawing(true);
@@ -1824,7 +1841,7 @@ body.viewing #stage{cursor:default}
     var it=live, t=it.tmp.getContext('2d');
     t.setTransform(1,0,0,1,0,0);t.clearRect(0,0,it.tmp.width,it.tmp.height);t.drawImage(it.bl,0,0);
     t.setTransform(K,0,0,K,0,0);drawStroke(t,{c:it.c,p:it.p});
-    clearMain();ctx.drawImage(it.nb,0,0);overlayBrush(ctx,it.tmp);
+    clearMain();ctx.drawImage(it.nb,0,0);overlayBrush(ctx,it.tmp);overTop(ctx,it.ll);
   }
   function addPoint(ev){
     var p=pt(ev), isE=live.e, size0=isE?prefs.esize:(live.br?prefs.bsize:prefs.size), w;
