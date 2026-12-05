@@ -364,7 +364,7 @@ body.viewing #stage{cursor:default}
       <button class="btn primary" id="mExport" type="button">書き出し</button>
       <button class="btn" id="mClose" type="button">閉じる</button>
     </div>
-    <p style="margin:0;font-size:12px">バージョン 2026-12-05a（太筆で線の色が変わらないように）</p>
+    <p style="margin:0;font-size:12px">バージョン 2026-12-05b（太筆をもっと細く）</p>
   </div>
 </div>
 
@@ -432,7 +432,7 @@ body.viewing #stage{cursor:default}
     '#000000','#262626','#404040','#5a5a5a','#767676','#939393','#b4b4b4','#ffffff',
     // 下の段：下描き（ラフ）用の薄い色
     '#c4c6cc','#f3aaa4','#f7c9a0','#f3e39a','#b3dcbb','#9fc8f2','#b3c0f2','#d2bdec'];
-  var RANGES={pen:[1,40,'size'],brush:[10,200,'bsize'],eraser:[6,90,'esize'],text:[16,200,'tsize']};
+  var RANGES={pen:[1,40,'size'],brush:[1,200,'bsize'],eraser:[6,90,'esize'],text:[16,200,'tsize']};
   var FONT='"Klee One","Hiragino Maru Gothic ProN","Yu Gothic",sans-serif';
 
   function $(s){return document.querySelector(s);}
@@ -911,7 +911,10 @@ body.viewing #stage{cursor:default}
     var rk=rangeKey(), row=$('#szRow');
     row.style.display=rk?'flex':'none';
     if(rk){
-      var inp=$('#szRange');inp.min=rk[0];inp.max=rk[1];inp.value=prefs[rk[2]];
+      var inp=$('#szRange');
+      // 太筆は細い所を細かく選べるよう、つまみの位置と太さを2乗の関係にする（0〜100 → 1〜200）
+      if(prefs.tool==='brush'){inp.min=0;inp.max=100;inp.value=Math.round(Math.sqrt((prefs.bsize-1)/199)*100);}
+      else{inp.min=rk[0];inp.max=rk[1];inp.value=prefs[rk[2]];}
       var dot=$('#szDot'), dsz=clamp(prefs[rk[2]]*(prefs.tool==='text'?0.3:1),3,40);
       dot.style.width=dsz+'px';dot.style.height=dsz+'px';
       dot.style.background=prefs.tool==='eraser'?'var(--muted)':prefs.color;
@@ -989,7 +992,9 @@ body.viewing #stage{cursor:default}
   });
   $('#szRange').addEventListener('input',function(){
     var rk=rangeKey();if(!rk) return;
-    prefs[rk[2]]=Number(this.value);
+    var v=Number(this.value);
+    if(prefs.tool==='brush') v=Math.round(1+199*Math.pow(v/100,2));
+    prefs[rk[2]]=v;
     if(prefs.tool==='text'&&editing){editing.s=prefs.tsize;positionTA();}
     syncPop();
   });
